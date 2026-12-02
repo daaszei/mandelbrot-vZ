@@ -1,102 +1,85 @@
-/**
- * @file main.c
- * @brief Main entry point for the mandelbrot application.
- * @author K. Desnos
- * @date 2026.09.15
- */
-
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "md5.h"
-#include "clock.h"
-#include "yuvDisplay.h"
-#include "mandelbrot.h"
-#include "trace.h"
+#include <xdc/std.h>
+#include <xdc/runtime/System.h>
+#include <xdc/runtime/Timestamp.h>
+#include <xdc/runtime/Types.h>
 
-#include <omp.h>
+#include "md5.h"
+#include "mandelbrot.h"
 
 #define MAX_ITER 75
 
-int stopThreads = 0;
+/* Buffers alloués en mémoire DDR3 partagée (5.5 Mio au total pour 1024x1024), alignés sur 128 B */
+#pragma DATA_SECTION(mandelbrot_set, ".ddr3_mem")
+#pragma DATA_ALIGN(mandelbrot_set, 128)
+static unsigned int mandelbrot_set[DISPLAY_H * DISPLAY_W];
 
-int main(int argc, char *argv[])
+#pragma DATA_SECTION(yuv_image, ".ddr3_mem")
+#pragma DATA_ALIGN(yuv_image, 128)
+static unsigned char yuv_image[(DISPLAY_H * DISPLAY_W * 3) / 2];
+
+int main(void)
 {
-    // Initialize display
-    yuvDisplayInit(0, DISPLAY_W, DISPLAY_H);
-    initYUVLut(MAX_ITER);   
-    
-    // Allocation unique avant la boucle temps réel
-    unsigned int *mandelbrot_set = (unsigned int *)malloc(DISPLAY_H * DISPLAY_W * sizeof(unsigned int));
-    unsigned char *yuv_image = (unsigned char *)malloc(DISPLAY_H * DISPLAY_W * 3 * sizeof(unsigned char));
-    if (mandelbrot_set == NULL || yuv_image == NULL) {
-        fprintf(stderr, "Memory allocation failed\n");
-        return -1;
-    }
+    initYUVLut(MAX_ITER);
 
-    // Cumulative time and steps
-    double cumulativeTime = 0;
+    Types_FreqHz freq;
+    Timestamp_getFreq(&freq); /* 1 000 000 000 Hz sur C6678 */
+
+    double cumulativeTime = 0.0;
     unsigned int cumulativeSteps = 0;
+    unsigned int originIndex;
 
-    unsigned int originIndex = 0;
-    unsigned int destinationIndex = 1;
-    
-    while (!stopThreads)
+    System_printf("Starting Mandelbrot on C6678 (%dx%d) with %d OpenMP thread(s)...\n",
+                  DISPLAY_W, DISPLAY_H, NUM_THREADS);
+    System_flush();
+
+    for (originIndex = 0; originIndex < trajectoryLength; originIndex++)
     {
-        // Get current origin and destination
+        unsigned int destinationIndex = (originIndex + 1) % trajectoryLength;
         TrajectoryPoint *origin = &trajectory[originIndex];
         TrajectoryPoint *destination = &trajectory[destinationIndex];
 
-        // Reset timing for this waypoint segment.
-        startTiming(0);
-
-        // Print the mandelbrot for the given waypoints
+        double segmentTime = 0.0;
         unsigned int step;
-        for (step = 0; step < destination->steps && !stopThreads; step++)
+
+        for (step = 0; step < destination->steps; step++)
         {
-
-            // Progression to next waypoint
             double ratio = (double)step / (double)destination->steps;
-
-            // Compute current mandelbrot settings
-            complex double center = (destination->center - origin->center) * ratio + origin->center;
+            double center_r = (destination->center_r - origin->center_r) * ratio + origin->center_r;
+            double center_i = (destination->center_i - origin->center_i) * ratio + origin->center_i;
             double delta = (destination->length - origin->length) * ratio + origin->length;
-            double xMin = creal(center) - delta / 2;
-            double xMax = creal(center) + delta / 2;
-            double yMin = cimag(center) - delta / 2;
-            double yMax = cimag(center) + delta / 2;
 
-            // Compute mandelbrot
+            double xMin = center_r - delta / 2.0;
+            double xMax = center_r + delta / 2.0;
+            double yMin = center_i - delta / 2.0;
+            double yMax = center_i + delta / 2.0;
+
+            /* Mesure par image pour éviter tout débordement du compteur 32 bits à 1 GHz */
+            UInt32 t_start = Timestamp_get32();
+
             fillMandelbrot(mandelbrot_set, DISPLAY_H, DISPLAY_W, xMin, xMax, yMin, yMax, MAX_ITER);
-
-            // Compute MD5
-            TRACE_CALL_VOID(MD5_Update, DISPLAY_H * DISPLAY_W * sizeof(unsigned int), mandelbrot_set);
-            // Display mandelbrot
+            MD5_Update(DISPLAY_H * DISPLAY_W * sizeof(unsigned int), mandelbrot_set);
             mandelbrotToYUV(yuv_image, mandelbrot_set, DISPLAY_H, DISPLAY_W, MAX_ITER);
 
-            TRACE_CALL_VOID(yuvDisplay, 0, yuv_image, yuv_image + DISPLAY_H * DISPLAY_W, yuv_image + (unsigned int)(1.5 * DISPLAY_H * DISPLAY_W));
+            UInt32 t_end = Timestamp_get32();
+            UInt32 elapsedCycles = (t_end >= t_start) ? (t_end - t_start) : (0xFFFFFFFFU - t_start + t_end + 1U);
+            segmentTime += (double)elapsedCycles / (double)freq.lo;
         }
 
-        // Display clock
-        unsigned int time = stopTiming(0);
-        double elapsedSeconds = time / 1000000.0;
-        cumulativeTime += elapsedSeconds;
-        cumulativeSteps += step;
-        double fps = step / elapsedSeconds;
-        double cumulativeFps = cumulativeSteps / cumulativeTime;
-        printf("FPS: %.2f (global: %.2f)\n", fps, cumulativeFps);
+        cumulativeTime += segmentTime;
+        cumulativeSteps += destination->steps;
 
-        // Increment trajectory
-        originIndex = (originIndex + 1) % trajectoryLength;
-        destinationIndex = (destinationIndex + 1) % trajectoryLength;
+        double fps = (double)destination->steps / segmentTime;
+        double cumulativeFps = (double)cumulativeSteps / cumulativeTime;
+
+        System_printf("Segment %u - FPS: %.2f (global: %.2f)\n", originIndex, fps, cumulativeFps);
+        System_flush();
     }
 
-    // Finalize display
-    yuvFinalize(0);
-
-    // Free allocated memory
-    free(mandelbrot_set);
-    free(yuv_image);
+    System_printf("Finished. Final global FPS: %.2f\n", (double)cumulativeSteps / cumulativeTime);
+    System_flush();
 
     return 0;
 }
