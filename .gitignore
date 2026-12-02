@@ -1,6 +1,5 @@
-bin/
+/bin/
 build/
-lib/
 
 # Compiled objects and dependencies
 *.o
@@ -10,6 +9,10 @@ lib/
 *.dylib
 *.dll
 *.d
+
+# Runtime and static libraries bundled in lib/
+!lib/**/*.a
+!lib/**/*.dll
 
 # Executables
 *.exe
