@@ -116,7 +116,7 @@ void mandelbrotToYUV(unsigned char *yuv_image, const unsigned int *mandelbrot_se
     unsigned char *v = yuv_image + (unsigned int)(1.5 * width * height);
 
     // parallelisation de la conversion YUV
-    #pragma omp parallel for schedule(static, 1) num_threads(NB_THREADS)
+
     for (unsigned int j = 0; j < height; j += 2)
     {
         for (unsigned int i = 0; i < width; i += 2)
