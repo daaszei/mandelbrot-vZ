@@ -163,10 +163,13 @@ int main(int argc, char *argv[])
                 // YUV MD5 Display
                 // Compute MD5
                 TRACE_CALL_VOID(MD5_Update, DISPLAY_H * DISPLAY_W * sizeof(unsigned int), mandelbrot_set[current]);
+                
                 // Display mandelbrot
+
                 mandelbrotToYUV(yuv_image, mandelbrot_set[current], DISPLAY_H, DISPLAY_W, MAX_ITER);
 
                 TRACE_CALL_VOID(yuvDisplay, 0, yuv_image, yuv_image + DISPLAY_H * DISPLAY_W, yuv_image + (unsigned int)(1.5 * DISPLAY_H * DISPLAY_W));
+
             }
             // les autres threads font le calcul de l'image suivante
             // quand master a fini donc vient faire aussi

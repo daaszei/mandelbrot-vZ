@@ -93,7 +93,7 @@ void fillMandelbrot(unsigned int *mandelbrot_set, unsigned int width, unsigned i
     double dy=(y_max - y_min)/(height-1);
     double dx=(x_max-x_min)/(width-1);
 
-    #pragma omp parallel for num_threads(NB_THREADS) schedule(dynamic, 1)
+    #pragma omp parallel for schedule(dynamic, 1)
     for (unsigned int j = 0; j < height; j++)
     {
         //y est seulement en fonction de j donc inutile de le calculer à chaque i 
@@ -117,6 +117,7 @@ void mandelbrotToYUV(unsigned char *yuv_image, const unsigned int *mandelbrot_se
 
     // parallelisation de la conversion YUV
 
+    #pragma omp parallel for schedule(static)
     for (unsigned int j = 0; j < height; j += 2)
     {
         for (unsigned int i = 0; i < width; i += 2)
