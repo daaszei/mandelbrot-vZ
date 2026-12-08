@@ -76,4 +76,4 @@ else()
 	target_link_libraries(mandelbrot PRIVATE ${SDL2_LIBRARY} ${SDL2TTF_LIBRARY} m)
 endif()
 
-target_link_libraries(mandelbrot PRIVATE OpenMP::OpenMP_C)
+target_link_libraries(mandelbrot PRIVATE OpenMP::OpenMP_C ${OpenMP_C_FLAGS})
